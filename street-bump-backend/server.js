@@ -1,10 +1,15 @@
 const { onRequest } = require('firebase-functions/v2/https');
+const { onDocumentCreated } = require('firebase-functions/v2/firestore');
+const { defineSecret } = require('firebase-functions/params');
+const Anthropic = require('@anthropic-ai/sdk');
 const express = require('express');
 const corsMiddleware = require('./src/config/cors');
 const bumpRoutes = require('./src/routes/bumps');
 const adminRoutes = require('./src/routes/admin');
 const { createReportHandler } = require('./src/controllers/reportController');
 const { createReverseGeocoder } = require('./src/services/serverGeocoding');
+const { createClassifier } = require('./src/services/aiClassifier');
+const { createReviewer, parseLimit } = require('./src/services/aiReview');
 const { db, bucket } = require('./src/config/firebase');
 
 const app = express();
@@ -41,3 +46,28 @@ exports.api = onRequest({
   concurrency: 80,
   cors: true
 }, app);
+
+// AI review of each new report. It runs apart from the request, so whoever
+// reports does not wait for it. The key is a Functions secret.
+const anthropicKey = defineSecret('ANTHROPIC_API_KEY');
+
+exports.reviewBump = onDocumentCreated({
+  document: 'bumps/{bumpId}',
+  region: 'us-central1',
+  secrets: [anthropicKey],
+  memory: '512MiB',
+  timeoutSeconds: 120,
+  maxInstances: 5
+}, async (event) => {
+  const model = process.env.AI_MODEL || 'claude-opus-5-5';
+  // Created here: the secret only exists while the function runs.
+  const client = new Anthropic({ timeout: 30000, maxRetries: 2 });
+  const review = createReviewer({
+    db,
+    model,
+    dailyLimit: parseLimit(process.env.AI_DAILY_LIMIT),
+    loadPhoto: async (path) => (await bucket.file(path).download())[0],
+    classify: createClassifier({ client, model }),
+  });
+  await review(event.params.bumpId);
+});

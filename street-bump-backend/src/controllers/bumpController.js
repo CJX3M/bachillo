@@ -74,17 +74,18 @@ const bumpController = {
                         ? `http://${reqHostname || emulatorHost.split(':')[0]}:${emulatorHost.split(':')[1]}/v0/b/${bucket.name}/o/${encodeURIComponent(fileName)}?alt=media`
                         : `https://storage.googleapis.com/${bucket.name}/${fileName}`;
                     console.log('Public URL:', publicUrl); // Debug log
-                    return publicUrl;
+                    return { publicUrl, fileName };
                 } catch (error) {
                     console.error('Error creating bump image:', error);
                     throw new Error('Failed to create bump image');
                 }
             };
 
-            const imgUrl = await createBumpImage(image, req.hostname);
+            const { publicUrl: imgUrl, fileName: imagePath } = await createBumpImage(image, req.hostname);
 
             const bumpData = {
                 imageUrl: imgUrl,
+                imagePath,
                 location: { lat, lng },
                 verified: false,
                 createdAt: new Date().toISOString(),
@@ -98,7 +99,7 @@ const bumpController = {
             }
 
             const docRef = await db.collection('bumps').add(bumpData);
-            res.status(201).json({ id: docRef.id, ...bumpData });
+            res.status(201).json(toPublicBump({ id: docRef.id, ...bumpData }));
             
         } catch (error) {
             console.error('Error creating bump:', error);
