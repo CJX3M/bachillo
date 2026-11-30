@@ -136,3 +136,7 @@ dist
 .pnp.*
 .firebase/hosting.c3RyZWV0LWJ1bXAtYWRtaW5cb3V0.cache
 .firebase/hosting.c3RyZWV0LWJ1bXAtZnJvbnRlbmRcb3V0.cache
+
+# Specs y planes de trabajo: se quedan solo en la maquina local
+docs/superpowers/
+docs/google-maps-migration-plan.md
