@@ -5,13 +5,35 @@ import Image from 'next/image';
 import { adminService, NOT_ADMIN_MESSAGE, ReviewedBump } from '@/services/adminService';
 import AiSuggestion from '@/components/AiSuggestion';
 
+interface Action {
+  label: string;
+  color: string;
+  run: (id: string) => Promise<unknown>;
+  // Records that the admin agrees: the bump stays in this list.
+  confirms?: boolean;
+}
+
+interface List {
+  load: () => Promise<ReviewedBump[]>;
+  empty: string;
+  actions: Action[];
+  canDelete: boolean;
+}
+
 // Bumps that already have a decision, so it can be confirmed or corrected.
-const LISTS = {
+const LISTS: Record<'rejected' | 'aiApproved', List> = {
   rejected: {
     load: () => adminService.getRejectedBumps(),
     empty: 'No hay reportes rechazados.',
     actions: [
       { label: 'Aprobar', color: 'bg-green-500 hover:bg-green-600', run: (id: string) => adminService.verifyBump(id) },
+      // Without this, agreeing with a rejection by the AI would never be counted.
+      {
+        label: 'Confirmar rechazo',
+        color: 'bg-gray-500 hover:bg-gray-600',
+        run: (id: string) => adminService.rejectBump(id),
+        confirms: true,
+      },
     ],
     canDelete: true,
   },
@@ -67,11 +89,12 @@ export default function BumpReviewList({ kind, refreshKey, onChange }: Props) {
     };
   }, [kind, refreshKey]);
 
-  const apply = async (id: string, run: (id: string) => Promise<unknown>) => {
+  const apply = async (id: string, run: Action['run'], confirms = false) => {
     try {
       setError(null);
       await run(id);
-      setBumps((items) => items.filter((bump) => bump.id !== id));
+      // A confirmed bump stays: the reload brings it back with the human decision.
+      if (!confirms) setBumps((items) => items.filter((bump) => bump.id !== id));
       onChange();
     } catch (err) {
       setError(errorMessage(err, 'No se pudo guardar el cambio.'));
@@ -109,10 +132,10 @@ export default function BumpReviewList({ kind, refreshKey, onChange }: Props) {
               )}
               {bump.ai && <AiSuggestion ai={bump.ai} />}
               <div className="flex gap-2">
-                {list.actions.map((action) => (
+                {list.actions.filter((action) => !action.confirms || !bump.human).map((action) => (
                   <button
                     key={action.label}
-                    onClick={() => apply(bump.id, action.run)}
+                    onClick={() => apply(bump.id, action.run, action.confirms)}
                     className={`flex-1 py-2 text-white rounded transition-colors ${action.color}`}
                   >
                     {action.label}
