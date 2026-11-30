@@ -2,6 +2,7 @@ const { db, bucket } = require('../config/firebase');
 const sharp = require('sharp');
 const { selectNearby } = require('../services/nearby');
 const { permanentPhotoUrl } = require('../services/photoUrl');
+const { toPublicBump } = require('../services/publicBump');
 
 // Old bumps stored signed URLs that have since expired.
 const withPermanentPhoto = (bump) => ({ ...bump, imageUrl: permanentPhotoUrl(bump.imageUrl, bucket.name) });
@@ -20,7 +21,7 @@ const bumpController = {
                 bumps.push({ id: doc.id, ...doc.data() });
             });
             
-            res.json(bumps.map(withPermanentPhoto));
+            res.json(bumps.map(withPermanentPhoto).map(toPublicBump));
         } catch (error) {
             console.error('Error fetching verified bumps:', error);
             res.status(500).json({ error: 'Failed to fetch bumps' });
@@ -127,7 +128,7 @@ const bumpController = {
                 bumps.push({ id: doc.id, ...doc.data() });
             });
 
-            res.json(selectNearby(bumps, { lat: centerLat, lng: centerLng }, radiusKm).map(withPermanentPhoto));
+            res.json(selectNearby(bumps, { lat: centerLat, lng: centerLng }, radiusKm).map(withPermanentPhoto).map(toPublicBump));
         } catch (error) {
             console.error('Error fetching nearby bumps:', error);
             res.status(500).json({ error: 'Failed to fetch nearby bumps' });
@@ -147,25 +148,11 @@ const bumpController = {
                 bumps.push({ id: doc.id, ...doc.data() });
             });
             
-            res.json(bumps.map(withPermanentPhoto));
+            // Rejected bumps are also unverified; filtered here to avoid a new index.
+            res.json(bumps.filter((bump) => bump.rejected !== true).map(withPermanentPhoto));
         } catch (error) {
             console.error('Error fetching unverified bumps:', error);
             res.status(500).json({ error: 'Failed to fetch unverified bumps' });
-        }
-    },
-
-    // Verify a bump
-    verifyBump: async (req, res) => {
-        try {
-            const { id } = req.params;
-            await db.collection('bumps').doc(id).update({
-                verified: true,
-                verifiedAt: new Date().toISOString()
-            });
-            res.json({ message: 'Bump verified successfully' });
-        } catch (error) {
-            console.error('Error verifying bump:', error);
-            res.status(500).json({ error: 'Failed to verify bump' });
         }
     },
 

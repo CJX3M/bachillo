@@ -31,3 +31,26 @@ for (const [name, query, id] of [
         assert.deepStrictEqual(res.body.map((b) => [b.id, b.imageUrl]), [[id, PERMANENT]]);
     });
 }
+
+const PRIVATE = {
+    ai: { decision: 'aprobado', motivo: 'Se ve una placa' }, human: { decision: 'aprobado' },
+    rejected: false, aiStartedAt: 'x', imagePath: 'bumps/1.jpg',
+};
+
+for (const [name, query] of [['getVerifiedBumps', {}], ['getNearbyBumps', { lat: '29.07', lng: '-110.95' }]]) {
+    test(`${name} does not expose the review fields`, async () => {
+        db.docs.set('approved', bump(PRIVATE));
+        const res = fakeRes();
+        await controller[name]({ query }, res);
+        assert.strictEqual(res.body.length, 1);
+        for (const field of Object.keys(PRIVATE)) assert.ok(!(field in res.body[0]), field);
+    });
+}
+
+test('getUnverifiedBumps leaves out rejected bumps and keeps the suggestion', async () => {
+    db.docs.set('pending', bump({ verified: false, ai: PRIVATE.ai }));
+    db.docs.set('rejected', bump({ verified: false, rejected: true }));
+    const res = fakeRes();
+    await controller.getUnverifiedBumps({ query: {} }, res);
+    assert.deepStrictEqual(res.body.map((b) => [b.id, b.ai]), [['pending', PRIVATE.ai]]);
+});
