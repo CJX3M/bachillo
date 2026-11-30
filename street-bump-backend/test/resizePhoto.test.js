@@ -15,8 +15,28 @@ test('fits the photo in 800x600 as JPEG', async () => {
     assert.deepStrictEqual(await size(await resizePhoto(photo)), [600, 600, 'jpeg']);
 });
 
-// The evaluation must see the same pixels the app stores.
-test('does not turn the photo according to EXIF', async () => {
-    const photo = await image(400, 200).withMetadata({ orientation: 6 }).jpeg().toBuffer();
-    assert.deepStrictEqual(await size(await resizePhoto(photo)), [800, 400, 'jpeg']);
+// Phones store the sensor pixels and say in EXIF how to turn them. The output
+// has no EXIF, so the pixels themselves must be upright.
+test('turns the photo according to EXIF', async () => {
+    // Left half red, right half blue; orientation 6 means "turn 90° clockwise",
+    // so upright it is red on top and blue at the bottom.
+    const red = await image(200, 200).composite([{
+        input: { create: { width: 200, height: 200, channels: 3, background: '#f00' } },
+    }]).png().toBuffer();
+    const photo = await sharp({ create: { width: 400, height: 200, channels: 3, background: '#00f' } })
+        .composite([{ input: red, left: 0, top: 0 }])
+        .withMetadata({ orientation: 6 })
+        .jpeg()
+        .toBuffer();
+
+    const output = await resizePhoto(photo);
+    assert.deepStrictEqual(await size(output), [300, 600, 'jpeg']);
+
+    const { data, info } = await sharp(output).raw().toBuffer({ resolveWithObject: true });
+    const isRed = (x, y) => {
+        const i = (y * info.width + x) * info.channels;
+        return data[i] > data[i + 2];
+    };
+    assert.strictEqual(isRed(150, 100), true, 'top should be red');
+    assert.strictEqual(isRed(150, 500), false, 'bottom should be blue');
 });
