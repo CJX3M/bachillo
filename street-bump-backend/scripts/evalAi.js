@@ -4,8 +4,8 @@
 // Photos live in eval-data/{aprobado,rechazado,duda}/ and are never committed.
 const fs = require('fs');
 const path = require('path');
-const sharp = require('sharp');
 const Anthropic = require('@anthropic-ai/sdk');
+const { resizePhoto } = require('../src/services/resizePhoto');
 const { createClassifier, PROMPT_VERSION } = require('../src/services/aiClassifier');
 const { DECISIONS, evaluate, costUsd } = require('../src/services/evalMetrics');
 
@@ -20,13 +20,6 @@ function findPhotos() {
             .map((name) => ({ expected, file: path.join(dir, name) }));
     });
 }
-
-// Same size and quality the app stores, so the test matches production.
-const asUploaded = (file) => sharp(file)
-    .rotate()
-    .resize({ width: 800, height: 600, fit: 'inside' })
-    .jpeg({ quality: 80 })
-    .toBuffer();
 
 const percent = (value) => (value === null ? 'sin datos' : `${(value * 100).toFixed(1)}%`);
 
@@ -50,7 +43,7 @@ async function main() {
     for (const { expected, file } of photos) {
         const name = path.relative(DATA, file);
         try {
-            const { result, usage } = await classify(await asUploaded(file));
+            const { result, usage } = await classify(await resizePhoto(file));
             cost += costUsd(model, usage) ?? 0;
             rows.push({ expected, got: result?.decision ?? null, name, motivo: result?.motivo ?? 'sin respuesta utilizable' });
         } catch (error) {

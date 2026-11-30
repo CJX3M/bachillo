@@ -1,5 +1,5 @@
 const { db, bucket } = require('../config/firebase');
-const sharp = require('sharp');
+const { resizePhoto } = require('../services/resizePhoto');
 const { selectNearby } = require('../services/nearby');
 const { permanentPhotoUrl } = require('../services/photoUrl');
 const { toPublicBump } = require('../services/publicBump');
@@ -49,10 +49,7 @@ const bumpController = {
                     const base64Data = base64String.split(",")[1];
                     const imageBuffer = Buffer.from(base64Data, 'base64');
                     console.log('Image buffer size:', imageBuffer.length); // Debug log
-                    const resizedImageBuffer = await sharp(imageBuffer)
-                        .resize({ width: 800, height: 600, fit: 'inside' })
-                        .jpeg({ quality: 80 })
-                        .toBuffer();
+                    const resizedImageBuffer = await resizePhoto(imageBuffer);
                     console.log('Resized image buffer size:', resizedImageBuffer.length); // Debug log
                     const fileName = `bumps/${Date.now()}.jpg`;
                     const file = bucket.file(fileName);
