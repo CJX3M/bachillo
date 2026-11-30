@@ -2,7 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import Image from 'next/image';
-import { adminService, NOT_ADMIN_MESSAGE } from '@/services/adminService';
+import { adminService, NOT_ADMIN_MESSAGE, AiResult } from '@/services/adminService';
+import AiSuggestion from '@/components/AiSuggestion';
 import { getAddressFromCoords } from '@/services/geocodingService';
 
 interface UnverifiedBump {
@@ -14,12 +15,13 @@ interface UnverifiedBump {
   address?: string;
   imageUrl: string;
   createdAt: string;
+  ai?: AiResult;
 }
 
 const errorMessage = (err: unknown, fallback: string) =>
   err instanceof Error && err.message === NOT_ADMIN_MESSAGE ? NOT_ADMIN_MESSAGE : fallback;
 
-export default function UnverifiedBumpsList() {
+export default function UnverifiedBumpsList({ onChange }: { onChange: () => void }) {
   const [bumps, setBumps] = useState<UnverifiedBump[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -55,18 +57,31 @@ export default function UnverifiedBumpsList() {
   const handleVerify = async (id: string) => {
     try {
       await adminService.verifyBump(id);
-      setBumps(bumps.filter(bump => bump.id !== id));
+      setBumps((list) => list.filter(bump => bump.id !== id));
+      onChange();
     } catch (err) {
       setError(errorMessage(err, 'Failed to verify bump'));
     }
   };
 
-  const handleDeny = async (id: string) => {
+  const handleReject = async (id: string) => {
+    try {
+      await adminService.rejectBump(id);
+      setBumps((list) => list.filter(bump => bump.id !== id));
+      onChange();
+    } catch (err) {
+      setError(errorMessage(err, 'No se pudo rechazar el bache.'));
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!window.confirm('¿Eliminar este reporte? No se puede deshacer.')) return;
     try {
       await adminService.deleteBump(id);
-      setBumps(bumps.filter(bump => bump.id !== id));
+      setBumps((list) => list.filter(bump => bump.id !== id));
+      onChange();
     } catch (err) {
-      setError(errorMessage(err, 'Failed to delete bump'));
+      setError(errorMessage(err, 'No se pudo eliminar el bache.'));
     }
   };
 
@@ -109,6 +124,7 @@ export default function UnverifiedBumpsList() {
                 <p className="text-sm text-gray-500">
                   Reportado el: {formatDate(bump.createdAt)}
                 </p>
+                {bump.ai && <AiSuggestion ai={bump.ai} />}
                 <div className="flex gap-2 mt-4">
                   <button 
                     onClick={() => handleVerify(bump.id)}
@@ -117,12 +133,18 @@ export default function UnverifiedBumpsList() {
                     Aprobar
                   </button>
                   <button 
-                    onClick={() => handleDeny(bump.id)}
+                    onClick={() => handleReject(bump.id)}
                     className="flex-1 py-2 bg-red-500 text-white rounded hover:bg-red-600 transition-colors"
                   >
                     Rechazar
                   </button>
                 </div>
+                <button
+                  onClick={() => handleDelete(bump.id)}
+                  className="w-full text-sm text-gray-500 underline hover:text-red-600"
+                >
+                  Eliminar
+                </button>
               </div>
             </div>
           ))}

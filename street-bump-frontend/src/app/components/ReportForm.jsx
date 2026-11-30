@@ -99,7 +99,7 @@ export default function ReportForm({ isOpen, onClose }) {
       });
 
       toast.dismiss(loadingToast);
-      toast.success('¡Reporte enviado exitosamente! Será revisado por un administrador.');
+      toast.success('¡Reporte enviado exitosamente! Será revisado antes de publicarse.');
 
       resetState();
       onClose();
@@ -264,6 +264,10 @@ export default function ReportForm({ isOpen, onClose }) {
                   <p className="text-gray-700 font-medium mb-1 text-sm">Ubicación:</p>
                   <LocationDisplay location={location} onAddressResolved={setAddress} />
                 </div>
+
+                <p className="mb-3 text-xs text-gray-500">
+                  La foto puede ser revisada automáticamente con inteligencia artificial (Anthropic). Evita caras y placas.
+                </p>
 
                 <button
                   onClick={handleSubmit}

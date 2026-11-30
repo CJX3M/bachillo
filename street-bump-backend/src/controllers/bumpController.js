@@ -1,7 +1,8 @@
 const { db, bucket } = require('../config/firebase');
-const sharp = require('sharp');
+const { resizePhoto } = require('../services/resizePhoto');
 const { selectNearby } = require('../services/nearby');
 const { permanentPhotoUrl } = require('../services/photoUrl');
+const { toPublicBump } = require('../services/publicBump');
 
 // Old bumps stored signed URLs that have since expired.
 const withPermanentPhoto = (bump) => ({ ...bump, imageUrl: permanentPhotoUrl(bump.imageUrl, bucket.name) });
@@ -20,7 +21,7 @@ const bumpController = {
                 bumps.push({ id: doc.id, ...doc.data() });
             });
             
-            res.json(bumps.map(withPermanentPhoto));
+            res.json(bumps.map(withPermanentPhoto).map(toPublicBump));
         } catch (error) {
             console.error('Error fetching verified bumps:', error);
             res.status(500).json({ error: 'Failed to fetch bumps' });
@@ -48,10 +49,7 @@ const bumpController = {
                     const base64Data = base64String.split(",")[1];
                     const imageBuffer = Buffer.from(base64Data, 'base64');
                     console.log('Image buffer size:', imageBuffer.length); // Debug log
-                    const resizedImageBuffer = await sharp(imageBuffer)
-                        .resize({ width: 800, height: 600, fit: 'inside' })
-                        .jpeg({ quality: 80 })
-                        .toBuffer();
+                    const resizedImageBuffer = await resizePhoto(imageBuffer);
                     console.log('Resized image buffer size:', resizedImageBuffer.length); // Debug log
                     const fileName = `bumps/${Date.now()}.jpg`;
                     const file = bucket.file(fileName);
@@ -73,17 +71,18 @@ const bumpController = {
                         ? `http://${reqHostname || emulatorHost.split(':')[0]}:${emulatorHost.split(':')[1]}/v0/b/${bucket.name}/o/${encodeURIComponent(fileName)}?alt=media`
                         : `https://storage.googleapis.com/${bucket.name}/${fileName}`;
                     console.log('Public URL:', publicUrl); // Debug log
-                    return publicUrl;
+                    return { publicUrl, fileName };
                 } catch (error) {
                     console.error('Error creating bump image:', error);
                     throw new Error('Failed to create bump image');
                 }
             };
 
-            const imgUrl = await createBumpImage(image, req.hostname);
+            const { publicUrl: imgUrl, fileName: imagePath } = await createBumpImage(image, req.hostname);
 
             const bumpData = {
                 imageUrl: imgUrl,
+                imagePath,
                 location: { lat, lng },
                 verified: false,
                 createdAt: new Date().toISOString(),
@@ -97,7 +96,7 @@ const bumpController = {
             }
 
             const docRef = await db.collection('bumps').add(bumpData);
-            res.status(201).json({ id: docRef.id, ...bumpData });
+            res.status(201).json(toPublicBump({ id: docRef.id, ...bumpData }));
             
         } catch (error) {
             console.error('Error creating bump:', error);
@@ -127,7 +126,7 @@ const bumpController = {
                 bumps.push({ id: doc.id, ...doc.data() });
             });
 
-            res.json(selectNearby(bumps, { lat: centerLat, lng: centerLng }, radiusKm).map(withPermanentPhoto));
+            res.json(selectNearby(bumps, { lat: centerLat, lng: centerLng }, radiusKm).map(withPermanentPhoto).map(toPublicBump));
         } catch (error) {
             console.error('Error fetching nearby bumps:', error);
             res.status(500).json({ error: 'Failed to fetch nearby bumps' });
@@ -147,25 +146,11 @@ const bumpController = {
                 bumps.push({ id: doc.id, ...doc.data() });
             });
             
-            res.json(bumps.map(withPermanentPhoto));
+            // Rejected bumps are also unverified; filtered here to avoid a new index.
+            res.json(bumps.filter((bump) => bump.rejected !== true).map(withPermanentPhoto));
         } catch (error) {
             console.error('Error fetching unverified bumps:', error);
             res.status(500).json({ error: 'Failed to fetch unverified bumps' });
-        }
-    },
-
-    // Verify a bump
-    verifyBump: async (req, res) => {
-        try {
-            const { id } = req.params;
-            await db.collection('bumps').doc(id).update({
-                verified: true,
-                verifiedAt: new Date().toISOString()
-            });
-            res.json({ message: 'Bump verified successfully' });
-        } catch (error) {
-            console.error('Error verifying bump:', error);
-            res.status(500).json({ error: 'Failed to verify bump' });
         }
     },
 
